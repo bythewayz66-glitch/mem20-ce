@@ -6,10 +6,15 @@ Hard invariants enforced at the lowest write and index paths:
 1. Grounded and simulated partitions never mix.
 2. Vector / BM25 indexes are grounded-only; simulated content is refused.
 3. remember() is grounded-only by default.
-4. Promotion requires evidence (resolved prediction or external attestation).
-5. contamination_rate is 0.0 on a clean store.
+4. Promotion requires recognised evidence (external confirmation or
+   structured prediction-error evidence); a bare note or boolean is refused.
+5. contamination_rate is 0.0 on a clean store — and a store whose records
+   carry a missing or invalid epistemic status is NOT a clean store.
 6. Index drift is reported, never silently accepted.
 7. Reads never write the ledger.
+8. Every record carries a declared epistemic basis from the core vocabulary
+   (memory_engine EPISTEMIC_STATUSES); the engine refuses an undeclared
+   basis rather than defaulting it.
 """
 
 from __future__ import annotations
@@ -35,23 +40,59 @@ class PartitionError(Exception):
     """Raised on invalid origin/partition tags."""
 
 
+# Epistemic vocabulary — mirrors the mem20 core
+# (memory_engine/api.py EPISTEMIC_STATUSES). "fact" is NOT a core status:
+# 0.1.x used it as the default; 0.2.0 reads legacy "fact" records as
+# "unlabeled" so the audit flags them instead of silently upgrading them.
+EPISTEMIC_STATUSES: tuple[str, ...] = (
+    "observed",
+    "inferred",
+    "imagined",
+    "user_stated",
+    "hypothesis",
+    "agent_generated",
+)
+UNLABELED = "unlabeled"
+
+
+class EpistemicStatusError(ValueError):
+    """Raised when a record is written with a status outside the vocabulary."""
+
+
+def validate_epistemic_status(status: str) -> str:
+    """Refuse an undeclared basis rather than defaulting it (core rule)."""
+    if status not in EPISTEMIC_STATUSES:
+        raise EpistemicStatusError(
+            f"epistemic_status {status!r} is not in the core vocabulary "
+            f"{list(EPISTEMIC_STATUSES)}"
+        )
+    return status
+
+
 @dataclass
 class Record:
     id: str
     content: str
     origin: str  # "grounded" | "simulated"
     tags: List[str] = field(default_factory=list)
-    epistemic_status: str = "fact"  # fact | hypothesis | imagined
+    epistemic_status: str = "observed"  # one of EPISTEMIC_STATUSES
     created_at: float = field(default_factory=time.time)
     evidence: Optional[Dict[str, Any]] = None
     promoted_from: Optional[str] = None
+    promoted_to: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "Record":
-        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
+        data = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        # 0.1.x wrote epistemic_status="fact", which was never a core status.
+        # Read it as "unlabeled" so the contamination audit flags the record
+        # honestly instead of silently upgrading an undeclared basis.
+        if data.get("epistemic_status") == "fact":
+            data["epistemic_status"] = UNLABELED
+        return cls(**data)
 
 
 @dataclass
@@ -157,11 +198,17 @@ class MemoryEngine:
         *,
         tags: Optional[Sequence[str]] = None,
         origin: str = "grounded",
-        epistemic_status: str = "fact",
+        epistemic_status: str = "observed",
         evidence: Optional[Dict[str, Any]] = None,
     ) -> str:
-        """Store a grounded fact. origin must be grounded (default)."""
+        """Store a grounded fact. origin must be grounded (default).
+
+        ``epistemic_status`` must be one of the core vocabulary
+        (EPISTEMIC_STATUSES); the default "observed" covers a fact the
+        caller directly observed. Pass the real basis when it is known.
+        """
         self._validate_partition(origin)
+        validate_epistemic_status(epistemic_status)
         if origin != "grounded":
             raise PartitionError(
                 "remember() is grounded-only. Use remember_simulated() for hypotheses."
@@ -189,6 +236,7 @@ class MemoryEngine:
         epistemic_status: str = "hypothesis",
     ) -> str:
         """Store a simulated / hypothetical record. Never indexed for grounded recall."""
+        validate_epistemic_status(epistemic_status)
         rid = str(uuid.uuid4())
         record = Record(
             id=rid,
@@ -210,13 +258,37 @@ class MemoryEngine:
     ) -> str:
         """
         Promote a simulated record to grounded.
-        Requires non-empty evidence (resolved prediction or external attestation).
-        A boolean flag or free-text note alone is refused.
+
+        Gate (mirrors the core's Step 7.4 gate, behaviour-level). ``evidence``
+        must carry either:
+        - ``confirmation``: a non-empty external attestation string, or
+        - ``prediction_error_evidence``: a dict with non-empty
+          ``prediction_ref`` and ``observed_outcome``.
+        A bare boolean, a free-text ``note`` (e.g. {"note": "trust me"}), or
+        any other free-form dict is refused. The promoted record is stamped
+        ``hypothesis`` — never "observed": CE has no predictions ledger, so
+        it cannot verify a prediction resolution the way the core does, and
+        it does not upgrade an attested claim to an observed one.
         """
         if not evidence or not isinstance(evidence, dict):
             raise PromotionError("Promotion requires a non-empty evidence dict")
-        if not any(evidence.values()):
-            raise PromotionError("Evidence dict must contain at least one truthy value")
+        confirmation = evidence.get("confirmation")
+        pe_evidence = evidence.get("prediction_error_evidence")
+        if isinstance(confirmation, str) and confirmation.strip():
+            gate = "confirmation"
+        elif (
+            isinstance(pe_evidence, dict)
+            and str(pe_evidence.get("prediction_ref", "")).strip()
+            and str(pe_evidence.get("observed_outcome", "")).strip()
+        ):
+            gate = "prediction_error"
+        else:
+            raise PromotionError(
+                "Promotion requires recognised evidence: a non-empty "
+                "'confirmation' string (external attestation), or "
+                "'prediction_error_evidence' with non-empty 'prediction_ref' "
+                "and 'observed_outcome'. A bare note or boolean flag is refused."
+            )
 
         sim_path = self.store_path / "simulated" / f"{record_id}.json"
         if not sim_path.exists():
@@ -225,6 +297,10 @@ class MemoryEngine:
         with open(sim_path, "r", encoding="utf-8") as f:
             data = json.load(f)
         old = Record.from_dict(data)
+        if old.promoted_to:
+            raise PromotionError(
+                f"Simulated record {record_id} already promoted to {old.promoted_to}"
+            )
 
         new_id = str(uuid.uuid4())
         promoted = Record(
@@ -232,14 +308,17 @@ class MemoryEngine:
             content=old.content,
             origin="grounded",
             tags=old.tags,
-            epistemic_status="fact",
-            evidence=evidence,
+            epistemic_status="hypothesis",
+            evidence={"gate": gate, **evidence},
             promoted_from=record_id,
         )
         self._assert_grounded(promoted)
         self._append_ledger(promoted, op="promote")
         self._write_record_file(promoted)
         self._grounded_ids.add(new_id)
+        # Immutable link back from the simulated original (core behaviour).
+        old.promoted_to = new_id
+        self._write_record_file(old)
         return new_id
 
     # ------------------------------------------------------------------
@@ -247,8 +326,15 @@ class MemoryEngine:
     # ------------------------------------------------------------------
 
     def recall(self, query: str, k: int = 5) -> RecallResult:
-        """Recall from grounded partition only."""
+        """Recall from grounded partition only.
+
+        Misplaced or mislabelled files in the grounded dir are excluded from
+        hits but SURFACED in the diagnostic (never silently skipped): a
+        caller that only reads ``hits`` must still be able to see the store
+        is polluted.
+        """
         hits: List[Dict[str, Any]] = []
+        misplaced: List[str] = []
         grounded_dir = self.store_path / "grounded"
         if grounded_dir.exists():
             scored = []
@@ -257,12 +343,18 @@ class MemoryEngine:
                     with open(p, "r", encoding="utf-8") as f:
                         rec = json.load(f)
                     if rec.get("origin") != "grounded":
-                        # Should never happen; treat as violation signal
+                        misplaced.append(f"{p.name}:origin-{rec.get('origin')!r}")
+                        continue
+                    if rec.get("epistemic_status") not in EPISTEMIC_STATUSES:
+                        misplaced.append(
+                            f"{p.name}:invalid-epistemic-status-{rec.get('epistemic_status')!r}"
+                        )
                         continue
                     score = self._simple_score(query, rec.get("content", ""))
                     if score > 0:
                         scored.append((score, rec))
                 except (json.JSONDecodeError, OSError):
+                    misplaced.append(f"{p.name}:unreadable")
                     continue
             scored.sort(key=lambda x: x[0], reverse=True)
             for score, rec in scored[:k]:
@@ -271,23 +363,45 @@ class MemoryEngine:
         drift = self._check_drift()
         return RecallResult(
             hits=hits,
-            healthy=drift["healthy"],
-            diagnostic={"drift": drift, "query": query},
+            healthy=drift["healthy"] and not misplaced,
+            diagnostic={
+                "drift": drift,
+                "query": query,
+                "contamination_violations": misplaced,
+            },
         )
 
     def contamination(self) -> ContaminationReport:
-        """Audit for simulated content inside grounded indexes / files."""
+        """Audit for simulated content inside grounded indexes / files, and
+        for records whose epistemic basis is missing or outside the core
+        vocabulary.
+
+        A store of records all stamped with an invalid status (e.g. the
+        0.1.x default "fact") is NOT clean: it reports violations, never
+        0.0/CLEAN.
+        """
         violations: List[str] = []
-        grounded_dir = self.store_path / "grounded"
-        if grounded_dir.exists():
-            for p in grounded_dir.glob("*.json"):
+        for partition in ("grounded", "simulated"):
+            pdir = self.store_path / partition
+            if not pdir.exists():
+                continue
+            for p in sorted(pdir.glob("*.json")):
                 try:
                     with open(p, "r", encoding="utf-8") as f:
                         rec = json.load(f)
-                    if rec.get("origin") != "grounded":
-                        violations.append(f"simulated-in-grounded-dir:{p.name}")
                 except (json.JSONDecodeError, OSError):
+                    violations.append(f"{partition}/{p.name}:unreadable")
                     continue
+                origin = rec.get("origin")
+                if origin != partition:
+                    violations.append(
+                        f"{partition}/{p.name}:origin-{origin!r}-in-{partition}-dir"
+                    )
+                status = rec.get("epistemic_status")
+                if status not in EPISTEMIC_STATUSES:
+                    violations.append(
+                        f"{partition}/{p.name}:invalid-epistemic-status-{status!r}"
+                    )
 
         # Also scan ledger for consistent tagging
         if self.ledger_path.exists():
@@ -301,6 +415,11 @@ class MemoryEngine:
                         origin = entry.get("origin")
                         if origin not in ("grounded", "simulated"):
                             violations.append(f"ledger-line-{i}:bad-origin")
+                        status = entry.get("epistemic_status")
+                        if status not in EPISTEMIC_STATUSES:
+                            violations.append(
+                                f"ledger-line-{i}:invalid-epistemic-status-{status!r}"
+                            )
                     except json.JSONDecodeError:
                         violations.append(f"ledger-line-{i}:parse-error")
 

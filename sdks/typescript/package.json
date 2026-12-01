@@ -1,6 +1,6 @@
 {
   "name": "@mem20/ce",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "mem20 Core Edition TypeScript client",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -9,6 +9,7 @@
     "build": "tsc"
   },
   "devDependencies": {
+    "@types/node": "^24.0.0",
     "typescript": "^5.0.0"
   }
 }

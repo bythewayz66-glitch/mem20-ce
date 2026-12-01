@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv*/
+venv/
+# TypeScript
+sdks/typescript/dist/
+sdks/typescript/node_modules/
+# Local stores
+.mem20-ce/

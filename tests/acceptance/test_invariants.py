@@ -58,11 +58,84 @@ def test_promotion_requires_evidence(engine):
         engine.promote(sid, evidence={})
     with pytest.raises(PromotionError):
         engine.promote(sid, evidence={"note": ""})
+    # A bare free-text note is refused — "trust me" is not evidence.
+    with pytest.raises(PromotionError):
+        engine.promote(sid, evidence={"note": "trust me"})
+    # A bare boolean flag + attestation string is refused too.
+    with pytest.raises(PromotionError):
+        engine.promote(sid, evidence={"resolved_prediction": True, "attestation": "ops-bot"})
 
-    new_id = engine.promote(sid, evidence={"resolved_prediction": True, "attestation": "ops-bot"})
+    # External confirmation promotes — stamped hypothesis, never "observed".
+    new_id = engine.promote(sid, evidence={"confirmation": "ops-bot verified the rotation"})
     assert new_id
     res = engine.recall("key was rotated")
-    assert any(h["record"]["id"] == new_id for h in res.hits)
+    hit = next(h for h in res.hits if h["record"]["id"] == new_id)
+    assert hit["record"]["epistemic_status"] == "hypothesis"
+    assert hit["record"]["promoted_from"] == sid
+
+
+def test_promotion_prediction_error_evidence(engine):
+    sid = engine.remember_simulated("maybe the key was rotated")
+    # Structured prediction-error evidence works, but CE has no predictions
+    # ledger to verify the ref against, so it still stamps hypothesis.
+    new_id = engine.promote(sid, evidence={"prediction_error_evidence": {
+        "prediction_ref": "pred-123", "observed_outcome": "key rotated Monday"}})
+    assert new_id
+    res = engine.recall("key was rotated")
+    hit = next(h for h in res.hits if h["record"]["id"] == new_id)
+    assert hit["record"]["epistemic_status"] == "hypothesis"
+    # Incomplete prediction-error evidence is refused.
+    sid2 = engine.remember_simulated("maybe the cache was flushed")
+    with pytest.raises(PromotionError):
+        engine.promote(sid2, evidence={"prediction_error_evidence": {
+            "prediction_ref": "pred-124", "observed_outcome": ""}})
+
+
+def test_double_promotion_refused(engine):
+    sid = engine.remember_simulated("maybe the key was rotated")
+    engine.promote(sid, evidence={"confirmation": "ops-bot verified"})
+    with pytest.raises(PromotionError):
+        engine.promote(sid, evidence={"confirmation": "ops-bot verified again"})
+
+
+def test_epistemic_status_must_be_core_vocabulary(engine):
+    # "fact" was the 0.1.x default and is NOT a core status.
+    with pytest.raises(ValueError):
+        engine.remember("grounded A", epistemic_status="fact")
+    with pytest.raises(ValueError):
+        engine.remember_simulated("simulated B", epistemic_status="fact")
+    with pytest.raises(ValueError):
+        engine.remember("grounded A", epistemic_status="unlabeled")
+    # Every core status is accepted.
+    for status in ("observed", "inferred", "imagined", "user_stated",
+                   "hypothesis", "agent_generated"):
+        assert engine.remember(f"fact with status {status}",
+                               epistemic_status=status)
+
+
+def test_contamination_flags_invalid_epistemic_status(engine):
+    # Simulate a 0.1.x store: a grounded file stamped with "fact".
+    rid = engine.remember("grounded A")
+    gfile = Path(engine.store_path) / "grounded" / f"{rid}.json"
+    data = json.loads(gfile.read_text())
+    data["epistemic_status"] = "fact"
+    gfile.write_text(json.dumps(data))
+    report = engine.contamination()
+    assert report.healthy is False
+    assert report.contamination_rate > 0.0
+    assert any("invalid-epistemic-status" in v for v in report.violations)
+    # Recall surfaces the mislabelled file instead of silently skipping it.
+    res = engine.recall("grounded")
+    assert res.healthy is False
+    assert res.diagnostic["contamination_violations"]
+
+
+def test_legacy_fact_records_read_as_unlabeled(engine):
+    # 0.1.x records are read back as "unlabeled", not silently upgraded.
+    from mem20_ce.engine import Record
+    rec = Record.from_dict({"id": "x", "content": "old", "origin": "grounded",
+                            "epistemic_status": "fact"})
+    assert rec.epistemic_status == "unlabeled"
 
 
 def test_reads_never_write_ledger(engine):

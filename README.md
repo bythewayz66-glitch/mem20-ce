@@ -26,6 +26,20 @@ Simulated content is refused from grounded indexes. Promotion from simulated →
 
 This is the Core Edition extracted from the larger [mem20](https://github.com/bythewayz66-glitch/mem20) monorepo. The full organ estate remains in the original repository.
 
+## Scope — what ce is and is not
+
+mem20-ce is a **minimal, dependency-light subset** of the mem20 memory
+engine: one file-backed engine (~400 lines) implementing the same
+partition, promotion and contamination invariants on a standalone store.
+It is **not** the full mem20 4.0.0 estate (546 tools across 138 domains,
+vector/BM25 retrieval, the MCP server, and the subsystem organ estate) —
+that lives in the [mem20](https://github.com/bythewayz66-glitch/mem20)
+monorepo. **Scope rule (Jesse, 30 Nov 2026): ce contains only the memory
+engine and the files that support shipping and using it. Nothing else.**
+Version numbers track ce's own releases: **0.2.0 is a step
+toward 4.0, and 4.0 is when ce ships on PyPI** — no PyPI release until
+ce reaches 4.0, the milestone that marks the huge changes.
+
 ## Install
 
 ```bash
@@ -79,11 +93,11 @@ mem20-ce health
 
 | Method | Purpose |
 |--------|--------|
-| `remember(content, *, tags=None)` | Store a **grounded** fact |
-| `remember_simulated(content, *, tags=None)` | Store a **simulated** hypothesis |
-| `promote(record_id, *, evidence)` | Promote simulated → grounded (requires evidence) |
-| `recall(query, k=5)` | Retrieve from grounded partition only |
-| `contamination()` | Audit report; rate must be `0.0` on a clean store |
+| `remember(content, *, tags=None, epistemic_status="observed")` | Store a **grounded** fact; status must be one of `observed, inferred, imagined, user_stated, hypothesis, agent_generated` |
+| `remember_simulated(content, *, tags=None, epistemic_status="hypothesis")` | Store a **simulated** hypothesis |
+| `promote(record_id, *, evidence)` | Promote simulated → grounded. Evidence must carry a non-empty `confirmation` string or `prediction_error_evidence` with `prediction_ref` + `observed_outcome`; a bare note or boolean is refused. Promoted records are stamped `hypothesis` |
+| `recall(query, k=5)` | Retrieve from grounded partition only; mislabelled files are surfaced in the diagnostic, not silently skipped |
+| `contamination()` | Audit report; rate must be `0.0` on a clean store. Records with a missing or invalid epistemic status are violations, never clean |
 | `health()` | Combined health + contamination + drift |
 
 ## Acceptance guarantees
