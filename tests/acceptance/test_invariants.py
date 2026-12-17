@@ -106,11 +106,17 @@ def test_epistemic_status_must_be_core_vocabulary(engine):
         engine.remember_simulated("simulated B", epistemic_status="fact")
     with pytest.raises(ValueError):
         engine.remember("grounded A", epistemic_status="unlabeled")
-    # Every core status is accepted.
-    for status in ("observed", "inferred", "imagined", "user_stated",
-                   "hypothesis", "agent_generated"):
+    # Grounded statuses accepted; imagined/hypothesis/agent_generated are
+    # epistemically vetoed from grounded without evidence (6.0, #598).
+    for status in ("observed", "inferred", "user_stated"):
         assert engine.remember(f"fact with status {status}",
                                epistemic_status=status)
+    for status in ("imagined", "hypothesis", "agent_generated"):
+        with pytest.raises(ValueError):
+            engine.remember(f"fact with status {status}",
+                            epistemic_status=status)
+        assert engine.remember_simulated(f"sim with status {status}",
+                                         epistemic_status=status)
 
 
 def test_contamination_flags_invalid_epistemic_status(engine):

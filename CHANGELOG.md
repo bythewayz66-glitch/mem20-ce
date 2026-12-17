@@ -1,5 +1,23 @@
 # Changelog
 
+## 6.0.0 — 2026-12-17
+
+Real 6.0 Core Edition (Jesse order Dec 17, 2026; Dreamz proposal
+dreamz-714b1772, captain job J-3038). Memory engine only.
+
+- One store: ledger, files, dedupe/consolidate, export/import share the
+  same records; imported records are recallable (#596).
+- Epistemic veto + PII guard enforcing at write time (#598): unlabeled
+  refused; imagined/hypothesis/agent_generated vetoed from grounded
+  without evidence; SSN/payment-card refused unredacted.
+- Bitemporal valid/recorded time, as-of recall (#597). Graph entities/
+  links + traversal. Hybrid BM25+ngram ranking, verbatim exact first.
+- Text search implemented (#578), safe filter_expr (#576), no phantom
+  backends (#574), honest error codes (#599), forget/delete tombstones,
+  namespaces, fsync-before-ack lossless writes.
+- MCP server in the wheel (stdio + authenticated loopback HTTP, #458/
+  #547/#457 in ce scope), expanded CLI. PyPI upload parked for Jesse.
+
 ## 0.2.0 — 2026-11-30
 
 Behaviour-level sync against the mem20 4.0.0 core. ce stays a minimal
