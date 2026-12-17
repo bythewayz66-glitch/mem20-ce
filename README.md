@@ -31,7 +31,7 @@ This is the Core Edition extracted from the larger [mem20](https://github.com/by
 mem20-ce is a **minimal, dependency-light subset** of the mem20 memory
 engine: one file-backed engine (~400 lines) implementing the same
 partition, promotion and contamination invariants on a standalone store.
-It is **not** the full mem20 4.0.0 estate (546 tools across 138 domains,
+It is **not** the full mem20 4.0.0 estate (602 tools across 147 domains as of Dec 17, 2026,
 vector/BM25 retrieval, the MCP server, and the subsystem organ estate) —
 that lives in the [mem20](https://github.com/bythewayz66-glitch/mem20)
 monorepo. **Scope rule (Jesse, 30 Nov 2026): ce contains only the memory
