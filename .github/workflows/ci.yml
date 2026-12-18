@@ -22,5 +22,5 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run acceptance tests
-        run: pytest tests/acceptance -q
+      - name: Run full test suite (every test, skips reported)
+        run: pytest -q -rs
