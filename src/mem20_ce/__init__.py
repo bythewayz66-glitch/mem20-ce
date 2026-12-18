@@ -7,9 +7,15 @@ from .engine import (
     EpistemicStatusError,
     MemoryEngine,
     RecallResult,
+    Mem20Error,
+    PIIError,
+    EpistemicVetoError,
+    NotFoundError,
+    BackendError,
+    detect_pii,
 )
 
-__version__ = "0.2.0"
+__version__ = "6.0.0"
 __all__ = [
     "MemoryEngine",
     "ContaminationReport",
@@ -17,5 +23,11 @@ __all__ = [
     "EpistemicStatusError",
     "EPISTEMIC_STATUSES",
     "UNLABELED",
+    "Mem20Error",
+    "PIIError",
+    "EpistemicVetoError",
+    "NotFoundError",
+    "BackendError",
+    "detect_pii",
     "__version__",
 ]

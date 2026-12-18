@@ -36,8 +36,10 @@ vector/BM25 retrieval, the MCP server, and the subsystem organ estate) —
 that lives in the [mem20](https://github.com/bythewayz66-glitch/mem20)
 monorepo. **Scope rule (Jesse, 30 Nov 2026): ce contains only the memory
 engine and the files that support shipping and using it. Nothing else.**
-Version numbers track ce's own releases: **0.2.0 is a step
-toward 4.0, and 4.0 is when ce ships on PyPI** — no PyPI release until
+**6.0.0 Core Edition (Dec 17, 2026)** — bitemporal, graph, hybrid ranking,
+dedupe/consolidate, export/import, forget, namespaces, epistemic/PII
+guards, MCP server in the wheel, authenticated HTTP. PyPI upload is
+parked for Jesse's go after the pressure-test pass. Earlier note:
 ce reaches 4.0, the milestone that marks the huge changes.
 
 ## Install
